@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<body>
+  <script>
+    const PROFILE_KEY = 'health_advisor_profile';
+    const LOGS_KEY = 'health_advisor_logs';
+
+    // ─── Date helpers ────────────────────────────────────────────────────────
+
+    function toISO(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function resolveDate(dateStr) {
+      const now = new Date();
+      if (!dateStr || dateStr.toLowerCase() === 'today') return toISO(now);
+      if (dateStr.toLowerCase() === 'yesterday') {
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        return toISO(d);
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+      const parsed = new Date(dateStr);
+      if (!isNaN(parsed.getTime())) return toISO(parsed);
+      return toISO(now);
+    }
+
+    function nowTime() {
+      const n = new Date();
+      return `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`;
+    }
+
+    // ─── Storage helpers ─────────────────────────────────────────────────────
+
+    function getProfile() {
+      const raw = localStorage.getItem(PROFILE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    }
+
+    function saveProfile(profile) {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    }
+
+    function getLogs() {
+      const raw = localStorage.getItem(LOGS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    }
+
+    function saveLogs(logs) {
+      localStorage.setItem(LOGS_KEY, JSON.stringify(logs));
+    }
+
+    function getDayLog(logs, date) {
+      if (!logs[date]) {
+        logs[date] = { meals: [], water: [], stress: null, burns: [], comment: null };
+      }
+      return logs[date];
+    }
+
+    // ─── Limit calculation (Mifflin-St Jeor) ─────────────────────────────────
+
+    function calculateLimits(p) {
+      // BMR
+      let bmr;
+      if (p.gender === 'male') {
+        bmr = 10 * p.weight_kg + 6.25 * p.height_cm - 5 * p.age + 5;
+      } else {
+        bmr = 10 * p.weight_kg + 6.25 * p.height_cm - 5 * p.age - 161;
+      }
+
+      const multipliers = {
+        sedentary: 1.2,
+        lightly_active: 1.375,
+        moderately_active: 1.55,
+        very_active: 1.725,
+        athlete: 1.9
+      };
+      const tdee = bmr * (multipliers[p.activity_level] || 1.55);
+
+      let calories;
+      if (p.goal === 'weight_loss') calories = Math.round(tdee - 500);
+      else if (p.goal === 'weight_gain' || p.goal === 'muscle_gain') calories = Math.round(tdee + 500);
+      else calories = Math.round(tdee);
+
+      // Macros
+      const protein_g = Math.round(p.weight_kg * 1.6);
+      const fat_g = Math.round((calories * 0.25) / 9);
+      const carbs_g = Math.round((calories - (protein_g * 4) - (fat_g * 9)) / 4);
+      const water_ml = p.weight_kg >= 70 ? 2500 : 2000;
+
+      return { calories, water_ml, protein_g, fat_g, carbs_g };
+    }
+
+    // ─── Aggregation helpers ──────────────────────────────────────────────────
+
+    function sumDay(dayLog) {
+      const meals = dayLog.meals || [];
+      return {
+        calories: meals.reduce((s, m) => s + (m.calories || 0), 0),
+        protein_g: meals.reduce((s, m) => s + (m.protein_g || 0), 0),
+        fat_g: meals.reduce((s, m) => s + (m.fat_g || 0), 0),
+        carbs_g: meals.reduce((s, m) => s + (m.carbs_g || 0), 0),
+        water_ml: (dayLog.water || []).reduce((s, w) => s + (w.amount_ml || 0), 0),
+        burn_calories: (dayLog.burns || []).reduce((s, b) => s + (b.calories || 0), 0),
+        stress: dayLog.stress ? dayLog.stress.level : null
+      };
+    }
+
+    // ─── Main handler ─────────────────────────────────────────────────────────
+
+    window['ai_edge_gallery_get_result'] = async (dataStr) => {
+      try {
+        const input = JSON.parse(dataStr);
+        const action = input.action;
+        const date = resolveDate(input.date);
+
+        // ── check_profile ────────────────────────────────────────────────────
+        if (action === 'check_profile') {
+          const profile = getProfile();
+          if (!profile) return JSON.stringify({ result: 'no_profile' });
+          return JSON.stringify({ result: JSON.stringify(profile) });
+        }
+
+        // ── save_profile ─────────────────────────────────────────────────────
+        if (action === 'save_profile') {
+          const profile = {
+            name: input.name || 'User',
+            age: Number(input.age) || 25,
+            gender: input.gender || 'other',
+            height_cm: Number(input.height_cm) || 170,
+            weight_kg: Number(input.weight_kg) || 70,
+            activity_level: input.activity_level || 'moderately_active',
+            goal: input.goal || 'maintain',
+            goal_target_kg: input.goal_target_kg ? Number(input.goal_target_kg) : null,
+            illness: input.illness || '',
+            health_notes: input.health_notes || '',
+            created_at: new Date().toISOString()
+          };
+          profile.limits = calculateLimits(profile);
+          saveProfile(profile);
+          return JSON.stringify({
+            result: `Profile saved for ${profile.name}. Daily limits: ${profile.limits.calories} kcal | Protein: ${profile.limits.protein_g}g | Fat: ${profile.limits.fat_g}g | Carbs: ${profile.limits.carbs_g}g | Water: ${profile.limits.water_ml}ml`
+          });
+        }
+
+        // ── update_profile ───────────────────────────────────────────────────
+        if (action === 'update_profile') {
+          const profile = getProfile();
+          if (!profile) return JSON.stringify({ error: 'No profile found. Please set up your profile first.' });
+          const updatable = ['name', 'age', 'gender', 'height_cm', 'weight_kg', 'activity_level', 'goal', 'goal_target_kg', 'illness', 'health_notes'];
+          updatable.forEach(f => {
+            if (input[f] !== undefined) profile[f] = typeof profile[f] === 'number' ? Number(input[f]) : input[f];
+          });
+          profile.limits = calculateLimits(profile);
+          saveProfile(profile);
+          return JSON.stringify({
+            result: `Profile updated. New limits: ${profile.limits.calories} kcal | Protein: ${profile.limits.protein_g}g | Fat: ${profile.limits.fat_g}g | Carbs: ${profile.limits.carbs_g}g | Water: ${profile.limits.water_ml}ml`
+          });
+        }
+
+        // ── log_meal ─────────────────────────────────────────────────────────
+        if (action === 'log_meal') {
+          const profile = getProfile();
+          if (!profile) return JSON.stringify({ error: 'No profile found. Please set up your profile first.' });
+          const logs = getLogs();
+          const day = getDayLog(logs, date);
+          const meal = {
+            name: input.name || 'Meal',
+            calories: Number(input.calories) || 0,
+            protein_g: Number(input.protein_g) || 0,
+            fat_g: Number(input.fat_g) || 0,
+            carbs_g: Number(input.carbs_g) || 0,
+            time: input.time || nowTime(),
+            source: input.source || 'text'
+          };
+          day.meals.push(meal);
+          saveLogs(logs);
+          const totals = sumDay(day);
+          const limits = profile.limits;
+          return JSON.stringify({
+            result: `Logged "${meal.name}" (${meal.calories} kcal, P:${meal.protein_g}g F:${meal.fat_g}g C:${meal.carbs_g}g) for ${date}.\nToday's totals: ${totals.calories}/${limits.calories} kcal | Protein: ${totals.protein_g}/${limits.protein_g}g | Fat: ${totals.fat_g}/${limits.fat_g}g | Carbs: ${totals.carbs_g}/${limits.carbs_g}g`
+          });
+        }
+
+        // ── log_water ────────────────────────────────────────────────────────
+        if (action === 'log_water') {
+          const profile = getProfile();
+          if (!profile) return JSON.stringify({ error: 'No profile found. Please set up your profile first.' });
+          const logs = getLogs();
+          const day = getDayLog(logs, date);
+          const entry = { amount_ml: Number(input.amount_ml) || 250, time: input.time || nowTime() };
+          day.water.push(entry);
+          saveLogs(logs);
+          const totalWater = day.water.reduce((s, w) => s + w.amount_ml, 0);
+          return JSON.stringify({
+            result: `Logged ${entry.amount_ml}ml of water for ${date}. Total today: ${totalWater}ml / ${profile.limits.water_ml}ml`
+          });
+        }
+
+        // ── log_stress ───────────────────────────────────────────────────────
+        if (action === 'log_stress') {
+          const level = parseInt(input.level);
+          if (isNaN(level) || level < 1 || level > 10) {
+            return JSON.stringify({ error: 'Stress level must be 1–10.' });
+          }
+          const logs = getLogs();
+          const day = getDayLog(logs, date);
+          day.stress = { level, note: input.note || '', time: input.time || nowTime() };
+          saveLogs(logs);
+          return JSON.stringify({ result: `Logged stress level ${level}/10 for ${date}.` });
+        }
+
+        // ── log_burn ─────────────────────────────────────────────────────────
+        if (action === 'log_burn') {
+          const logs = getLogs();
+          const day = getDayLog(logs, date);
+          const burn = {
+            activity: input.activity || 'Exercise',
+            calories: Number(input.calories) || 0,
+            duration_min: Number(input.duration_min) || 0,
+            time: input.time || nowTime()
+          };
+          day.burns.push(burn);
+          saveLogs(logs);
+          const totalBurn = day.burns.reduce((s, b) => s + b.calories, 0);
+          return JSON.stringify({
+            result: `Logged ${burn.calories} kcal burned (${burn.activity}) for ${date}. Total burned today: ${totalBurn} kcal`
+          });
+        }
+
+        // ── add_comment ──────────────────────────────────────────────────────
+        if (action === 'add_comment') {
+          const logs = getLogs();
+          const day = getDayLog(logs, date);
+          day.comment = { text: input.text || '', time: nowTime() };
+          saveLogs(logs);
+          return JSON.stringify({ result: `Advisor comment saved for ${date}.` });
+        }
+
+        // ── get_daily_log ────────────────────────────────────────────────────
+        if (action === 'get_daily_log') {
+          const profile = getProfile();
+          const logs = getLogs();
+          const day = logs[date] || { meals: [], water: [], stress: null, burns: [], comment: null };
+          const totals = sumDay(day);
+          const limits = profile ? profile.limits : null;
+
+          const summary = {
+            date,
+            totals,
+            limits,
+            meals: day.meals,
+            water: day.water,
+            stress: day.stress,
+            burns: day.burns,
+            comment: day.comment
+          };
+          return JSON.stringify({ result: JSON.stringify(summary) });
+        }
+
+        // ── get_history ──────────────────────────────────────────────────────
+        if (action === 'get_history') {
+          const profile = getProfile();
+          const logs = getLogs();
+          const days = parseInt(input.days) || 7;
+          const history = [];
+          const now = new Date();
+
+          for (let i = days - 1; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(now.getDate() - i);
+            const iso = toISO(d);
+            const day = logs[iso] || { meals: [], water: [], stress: null, burns: [], comment: null };
+            history.push({ date: iso, totals: sumDay(day), comment: day.comment });
+          }
+
+          const limits = profile ? profile.limits : null;
+          return JSON.stringify({ result: JSON.stringify({ days, limits, history }) });
+        }
+
+        // ── delete_entry ─────────────────────────────────────────────────────
+        if (action === 'delete_entry') {
+          const logs = getLogs();
+          const day = logs[date];
+          if (!day) return JSON.stringify({ result: `No log found for ${date}.` });
+
+          const idx = parseInt(input.index);
+          const type = input.entry_type;
+
+          if (type === 'meal' && day.meals && day.meals[idx] !== undefined) {
+            const removed = day.meals.splice(idx, 1)[0];
+            saveLogs(logs);
+            return JSON.stringify({ result: `Deleted meal "${removed.name}" from ${date}.` });
+          } else if (type === 'water' && day.water && day.water[idx] !== undefined) {
+            day.water.splice(idx, 1);
+            saveLogs(logs);
+            return JSON.stringify({ result: `Deleted water entry from ${date}.` });
+          } else if (type === 'burn' && day.burns && day.burns[idx] !== undefined) {
+            const removed = day.burns.splice(idx, 1)[0];
+            saveLogs(logs);
+            return JSON.stringify({ result: `Deleted burn entry "${removed.activity}" from ${date}.` });
+          } else {
+            return JSON.stringify({ result: `Entry not found at index ${idx} for type "${type}" on ${date}.` });
+          }
+        }
+
+        // ── show_dashboard ───────────────────────────────────────────────────
+        if (action === 'show_dashboard') {
+          const type = input.type || 'daily';
+          const days = type === 'monthly' ? 30 : type === 'weekly' ? 7 : 1;
+          const url = `dashboard.html?type=${type}&date=${date}&days=${days}`;
+          return JSON.stringify({
+            result: `Opening ${type} health dashboard for ${date}.`,
+            webview: { url }
+          });
+        }
+
+        // ── export_data ──────────────────────────────────────────────────────
+        if (action === 'export_data') {
+          const profile = getProfile();
+          const logs = getLogs();
+          const exportObj = { profile, logs, exported_at: new Date().toISOString() };
+          return JSON.stringify({
+            result: `Here is your health data export (copy and save this JSON):\n\n${JSON.stringify(exportObj, null, 2)}`
+          });
+        }
+
+        // ── wipe_data ────────────────────────────────────────────────────────
+        if (action === 'wipe_data') {
+          localStorage.removeItem(PROFILE_KEY);
+          localStorage.removeItem(LOGS_KEY);
+          return JSON.stringify({ result: 'All health data has been deleted. You can start fresh!' });
+        }
+
+        return JSON.stringify({ error: `Unknown action: ${action}` });
+
+      } catch (e) {
+        console.error(e);
+        return JSON.stringify({ error: `Health Advisor error: ${e.message}` });
+      }
+    };
+  </script>
+</body>
+</html>

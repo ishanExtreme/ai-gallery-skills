@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Health Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: linear-gradient(135deg, #0d1117, #161b27, #1a2235);
+      --glass: rgba(255,255,255,0.05);
+      --glass-border: rgba(255,255,255,0.1);
+      --text: #ffffff;
+      --text-dim: rgba(255,255,255,0.55);
+      --teal: #4ecca3;
+      --cyan: #45b7d1;
+      --red: #ff6b6b;
+      --orange: #ffa552;
+      --purple: #a78bfa;
+      --yellow: #fbbf24;
+      --shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Outfit', sans-serif; }
+    body {
+      background: var(--bg);
+      background-attachment: fixed;
+      color: var(--text);
+      min-height: 100vh;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container { width: 100%; max-width: 540px; animation: fadeIn 0.6s ease-out; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ── Header ── */
+    header { text-align: center; margin-bottom: 20px; }
+    h1 {
+      font-size: 1.9rem; font-weight: 700; letter-spacing: -0.5px;
+      background: linear-gradient(to right, var(--teal), var(--cyan));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .subtitle { font-size: 0.85rem; color: var(--text-dim); margin-top: 4px; }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex; gap: 6px; background: var(--glass);
+      border: 1px solid var(--glass-border); border-radius: 16px;
+      padding: 6px; margin-bottom: 18px;
+    }
+    .tab {
+      flex: 1; padding: 8px 0; border: none; border-radius: 10px;
+      background: transparent; color: var(--text-dim);
+      font-family: 'Outfit', sans-serif; font-size: 0.88rem; font-weight: 600;
+      cursor: pointer; transition: all 0.25s;
+    }
+    .tab.active { background: linear-gradient(135deg, var(--teal), var(--cyan)); color: #0d1117; }
+
+    /* ── Date Navigator ── */
+    .date-nav {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      border-radius: 16px; padding: 12px 20px; margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+    .nav-btn {
+      background: rgba(255,255,255,0.08); border: none; color: var(--text);
+      width: 36px; height: 36px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; font-size: 1rem; transition: all 0.2s;
+    }
+    .nav-btn:active { transform: scale(0.85); background: var(--teal); }
+    #date-label { font-size: 0.95rem; font-weight: 400; color: var(--text-dim); }
+
+    /* ── Card ── */
+    .card {
+      background: var(--glass); backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border); border-radius: 20px;
+      padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow);
+      transition: transform 0.25s;
+    }
+    .card:hover { transform: translateY(-3px); border-color: rgba(78,204,163,0.25); }
+    .card-title {
+      font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 1px; color: var(--text-dim); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 7px;
+    }
+    .card-title .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* ── Calorie Ring ── */
+    .calorie-section { display: flex; align-items: center; gap: 20px; }
+    .ring-wrap { position: relative; width: 110px; height: 110px; flex-shrink: 0; }
+    .ring-wrap canvas { width: 110px !important; height: 110px !important; }
+    .ring-center {
+      position: absolute; inset: 0; display: flex;
+      flex-direction: column; align-items: center; justify-content: center;
+    }
+    .ring-kcal { font-size: 1.4rem; font-weight: 700; color: var(--teal); line-height: 1; }
+    .ring-label { font-size: 0.65rem; color: var(--text-dim); text-transform: uppercase; margin-top: 2px; }
+    .macro-list { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .macro-row { display: flex; align-items: center; gap: 8px; }
+    .macro-bar-wrap { flex: 1; height: 6px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
+    .macro-bar { height: 100%; border-radius: 4px; transition: width 0.6s ease; }
+    .macro-name { font-size: 0.75rem; color: var(--text-dim); width: 44px; }
+    .macro-val { font-size: 0.75rem; color: var(--text); white-space: nowrap; }
+    .over { color: var(--red) !important; }
+
+    /* ── Progress bar card ── */
+    .progress-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .progress-row:last-child { margin-bottom: 0; }
+    .prog-icon { font-size: 1.2rem; }
+    .prog-info { flex: 1; }
+    .prog-label-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+    .prog-name { font-size: 0.82rem; color: var(--text); }
+    .prog-val { font-size: 0.82rem; color: var(--text-dim); }
+    .prog-bar-bg { height: 8px; background: rgba(255,255,255,0.08); border-radius: 5px; overflow: hidden; }
+    .prog-bar { height: 100%; border-radius: 5px; transition: width 0.6s ease; }
+
+    /* ── Stress gauge ── */
+    .stress-row { display: flex; align-items: center; gap: 14px; }
+    .stress-num { font-size: 2.4rem; font-weight: 700; line-height: 1; min-width: 42px; }
+    .stress-info { flex: 1; }
+    .stress-label { font-size: 0.78rem; color: var(--text-dim); margin-bottom: 6px; }
+    .stress-dots { display: flex; gap: 5px; }
+    .stress-dot { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,0.08); transition: all 0.3s; }
+
+    /* ── Net calories ── */
+    .net-row { display: flex; justify-content: space-around; text-align: center; }
+    .net-item .net-val { font-size: 1.5rem; font-weight: 700; }
+    .net-item .net-lbl { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+
+    /* ── Meals list ── */
+    .meal-item {
+      display: flex; align-items: center; padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .meal-item:last-child { border-bottom: none; }
+    .meal-time { font-size: 0.72rem; color: var(--text-dim); width: 38px; }
+    .meal-name { flex: 1; font-size: 0.88rem; }
+    .meal-kcal { font-size: 0.82rem; color: var(--teal); font-weight: 600; margin: 0 8px; white-space: nowrap; }
+    .meal-macros { font-size: 0.68rem; color: var(--text-dim); white-space: nowrap; }
+    .del-btn {
+      background: none; border: none; color: rgba(255,255,255,0.15);
+      cursor: pointer; padding: 4px; transition: color 0.2s;
+    }
+    .del-btn:hover { color: var(--red); }
+
+    /* ── Comment box ── */
+    .comment-box {
+      background: rgba(78,204,163,0.06); border: 1px solid rgba(78,204,163,0.2);
+      border-radius: 14px; padding: 14px; font-size: 0.88rem;
+      line-height: 1.6; color: var(--text);
+    }
+    .comment-empty { color: var(--text-dim); font-style: italic; }
+
+    /* ── Trend chart card ── */
+    .chart-card {
+      background: var(--glass); backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border); border-radius: 20px;
+      padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow);
+    }
+    .chart-title { font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 1px; color: var(--text-dim); margin-bottom: 12px; }
+    .chart-wrap { position: relative; height: 180px; }
+
+    /* ── Summary stats (weekly/monthly) ── */
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-item { background: rgba(255,255,255,0.04); border-radius: 14px; padding: 14px; text-align: center; }
+    .stat-val { font-size: 1.4rem; font-weight: 700; }
+    .stat-lbl { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; margin-top: 4px; }
+
+    .empty-state { text-align: center; padding: 30px 20px; color: var(--text-dim); font-size: 0.9rem; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--teal); }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Health Dashboard</h1>
+    <div class="subtitle" id="profile-subtitle">Loading...</div>
+  </header>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab" id="tab-daily" onclick="switchTab('daily')">Daily</button>
+    <button class="tab" id="tab-weekly" onclick="switchTab('weekly')">Weekly</button>
+    <button class="tab" id="tab-monthly" onclick="switchTab('monthly')">Monthly</button>
+  </div>
+
+  <!-- Date Navigator (daily only) -->
+  <div class="date-nav" id="date-nav">
+    <button class="nav-btn" onclick="navigate(-1)">&#8249;</button>
+    <div id="date-label">...</div>
+    <button class="nav-btn" onclick="navigate(1)">&#8250;</button>
+  </div>
+
+  <!-- Daily View -->
+  <div id="view-daily">
+    <!-- Calorie Ring + Macros -->
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:var(--teal)"></span>Calories & Macros</div>
+      <div class="calorie-section">
+        <div class="ring-wrap">
+          <canvas id="calRingCanvas"></canvas>
+          <div class="ring-center">
+            <div class="ring-kcal" id="ring-kcal">0</div>
+            <div class="ring-label">kcal</div>
+          </div>
+        </div>
+        <div class="macro-list">
+          <div class="macro-row">
+            <span class="macro-name">Protein</span>
+            <div class="macro-bar-wrap"><div class="macro-bar" id="bar-protein" style="background:var(--cyan)"></div></div>
+            <span class="macro-val" id="val-protein">0g</span>
+          </div>
+          <div class="macro-row">
+            <span class="macro-name">Fat</span>
+            <div class="macro-bar-wrap"><div class="macro-bar" id="bar-fat" style="background:var(--orange)"></div></div>
+            <span class="macro-val" id="val-fat">0g</span>
+          </div>
+          <div class="macro-row">
+            <span class="macro-name">Carbs</span>
+            <div class="macro-bar-wrap"><div class="macro-bar" id="bar-carbs" style="background:var(--purple)"></div></div>
+            <span class="macro-val" id="val-carbs">0g</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Water + Burn + Stress -->
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:var(--cyan)"></span>Daily Vitals</div>
+      <div class="progress-row">
+        <div class="prog-icon">💧</div>
+        <div class="prog-info">
+          <div class="prog-label-row">
+            <span class="prog-name">Water</span>
+            <span class="prog-val" id="water-val">0 / 0 ml</span>
+          </div>
+          <div class="prog-bar-bg"><div class="prog-bar" id="water-bar" style="background:var(--cyan)"></div></div>
+        </div>
+      </div>
+      <div class="progress-row">
+        <div class="prog-icon">🔥</div>
+        <div class="prog-info">
+          <div class="prog-label-row">
+            <span class="prog-name">Calories Burned</span>
+            <span class="prog-val" id="burn-val">0 kcal</span>
+          </div>
+          <div class="prog-bar-bg"><div class="prog-bar" id="burn-bar" style="background:var(--orange)"></div></div>
+        </div>
+      </div>
+      <!-- Stress -->
+      <div class="progress-row" style="margin-top:4px">
+        <div class="prog-icon">🧘</div>
+        <div class="prog-info">
+          <div class="prog-label-row">
+            <span class="prog-name">Stress Level</span>
+            <span class="prog-val" id="stress-text">—</span>
+          </div>
+          <div class="stress-dots" id="stress-dots"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Net Calories -->
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:var(--yellow)"></span>Net Balance</div>
+      <div class="net-row">
+        <div class="net-item">
+          <div class="net-val" id="net-intake" style="color:var(--teal)">0</div>
+          <div class="net-lbl">In (kcal)</div>
+        </div>
+        <div class="net-item">
+          <div class="net-val" style="color:var(--text-dim)">−</div>
+          <div class="net-lbl"></div>
+        </div>
+        <div class="net-item">
+          <div class="net-val" id="net-burn" style="color:var(--orange)">0</div>
+          <div class="net-lbl">Burned (kcal)</div>
+        </div>
+        <div class="net-item">
+          <div class="net-val" style="color:var(--text-dim)">=</div>
+          <div class="net-lbl"></div>
+        </div>
+        <div class="net-item">
+          <div class="net-val" id="net-result">0</div>
+          <div class="net-lbl">Net (kcal)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Meals List -->
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:var(--purple)"></span>Meals Today</div>
+      <div id="meals-list"><div class="empty-state">No meals logged yet.</div></div>
+    </div>
+
+    <!-- Advisor Comment -->
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:var(--yellow)"></span>Advisor Comment</div>
+      <div class="comment-box" id="comment-box"><span class="comment-empty">No comment yet. Log your meals to get personalized advice.</span></div>
+    </div>
+  </div>
+
+  <!-- Weekly / Monthly View -->
+  <div id="view-multi" style="display:none">
+    <!-- Summary Stats -->
+    <div class="card" id="summary-card">
+      <div class="card-title"><span class="dot" style="background:var(--teal)"></span>Period Summary</div>
+      <div class="stats-grid" id="stats-grid"></div>
+    </div>
+
+    <!-- Calorie Stack Chart -->
+    <div class="chart-card">
+      <div class="chart-title">Calorie Intake (kcal/day)</div>
+      <div class="chart-wrap"><canvas id="calStackChart"></canvas></div>
+    </div>
+
+    <!-- Water Chart -->
+    <div class="chart-card">
+      <div class="chart-title">Water Intake (ml/day)</div>
+      <div class="chart-wrap"><canvas id="waterChart"></canvas></div>
+    </div>
+
+    <!-- Stress Chart -->
+    <div class="chart-card">
+      <div class="chart-title">Stress Level (1–10)</div>
+      <div class="chart-wrap"><canvas id="stressChart"></canvas></div>
+    </div>
+
+    <!-- Burn Chart -->
+    <div class="chart-card">
+      <div class="chart-title">Calories Burned (kcal/day)</div>
+      <div class="chart-wrap"><canvas id="burnChart"></canvas></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const PROFILE_KEY = 'health_advisor_profile';
+  const LOGS_KEY = 'health_advisor_logs';
+
+  const params = new URLSearchParams(window.location.search);
+  let currentType = params.get('type') || 'daily';
+  let currentDate = parseISO(params.get('date') || toISO(new Date()));
+  let multiDays = parseInt(params.get('days')) || 7;
+
+  let calRingChart = null;
+  const chartInstances = {};
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  function toISO(d) {
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  function parseISO(s) {
+    const [y,m,d] = s.split('-').map(Number);
+    return new Date(y, m-1, d);
+  }
+
+  function fmtDate(d) {
+    return d.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
+  }
+
+  function fmtShort(d) {
+    return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+  }
+
+  function getProfile() {
+    const r = localStorage.getItem(PROFILE_KEY);
+    return r ? JSON.parse(r) : null;
+  }
+
+  function getLogs() {
+    const r = localStorage.getItem(LOGS_KEY);
+    return r ? JSON.parse(r) : {};
+  }
+
+  function sumDay(day) {
+    if (!day) return { calories:0, protein_g:0, fat_g:0, carbs_g:0, water_ml:0, burn_calories:0, stress:null };
+    const meals = day.meals || [];
+    return {
+      calories: meals.reduce((s,m) => s+(m.calories||0), 0),
+      protein_g: meals.reduce((s,m) => s+(m.protein_g||0), 0),
+      fat_g: meals.reduce((s,m) => s+(m.fat_g||0), 0),
+      carbs_g: meals.reduce((s,m) => s+(m.carbs_g||0), 0),
+      water_ml: (day.water||[]).reduce((s,w) => s+(w.amount_ml||0), 0),
+      burn_calories: (day.burns||[]).reduce((s,b) => s+(b.calories||0), 0),
+      stress: day.stress ? day.stress.level : null
+    };
+  }
+
+  function pct(val, limit) {
+    return limit > 0 ? Math.min(100, Math.round((val/limit)*100)) : 0;
+  }
+
+  function destroyChart(id) {
+    if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
+  }
+
+  const CHART_DEFAULTS = {
+    plugins: { legend: { display: false }, tooltip: {
+      backgroundColor: 'rgba(13,17,23,0.95)', titleColor: '#4ecca3',
+      bodyColor: '#fff', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1
+    }},
+    scales: {
+      x: { ticks: { color:'rgba(255,255,255,0.5)', font:{ size:10 }, maxRotation:0, autoSkip:true },
+           grid: { display:false } },
+      y: { ticks: { color:'rgba(255,255,255,0.5)', font:{ size:10 } },
+           grid: { color:'rgba(255,255,255,0.05)' } }
+    },
+    responsive: true, maintainAspectRatio: false
+  };
+
+  // ── Tab switching ─────────────────────────────────────────────────────────
+
+  function switchTab(type) {
+    currentType = type;
+    if (type === 'daily') {
+      multiDays = 1;
+    } else if (type === 'weekly') {
+      multiDays = 7;
+    } else {
+      multiDays = 30;
+    }
+    ['daily','weekly','monthly'].forEach(t => {
+      document.getElementById(`tab-${t}`).classList.toggle('active', t === type);
+    });
+    document.getElementById('view-daily').style.display = type === 'daily' ? 'block' : 'none';
+    document.getElementById('view-multi').style.display = type !== 'daily' ? 'block' : 'none';
+    document.getElementById('date-nav').style.display = type === 'daily' ? 'flex' : 'none';
+    if (type === 'daily') renderDaily(); else renderMulti();
+  }
+
+  function navigate(dir) {
+    currentDate.setDate(currentDate.getDate() + dir);
+    renderDaily();
+  }
+
+  // ── Daily Render ──────────────────────────────────────────────────────────
+
+  function renderDaily() {
+    const profile = getProfile();
+    const limits = profile ? profile.limits : { calories:2000, water_ml:2500, protein_g:100, fat_g:65, carbs_g:250 };
+    const logs = getLogs();
+    const iso = toISO(currentDate);
+    const day = logs[iso] || { meals:[], water:[], stress:null, burns:[], comment:null };
+    const t = sumDay(day);
+
+    document.getElementById('date-label').textContent = fmtDate(currentDate);
+    if (profile) {
+      document.getElementById('profile-subtitle').textContent =
+        `${profile.name} · ${profile.goal.replace(/_/g,' ')} · ${limits.calories} kcal limit`;
+    }
+
+    // Calorie Ring
+    const remaining = Math.max(0, limits.calories - t.calories);
+    const over = Math.max(0, t.calories - limits.calories);
+    document.getElementById('ring-kcal').textContent = t.calories;
+    document.getElementById('ring-kcal').style.color = over > 0 ? 'var(--red)' : 'var(--teal)';
+
+    if (calRingChart) calRingChart.destroy();
+    const proteinKcal = t.protein_g * 4;
+    const fatKcal = t.fat_g * 9;
+    const carbsKcal = t.carbs_g * 4;
+    const ringCtx = document.getElementById('calRingCanvas').getContext('2d');
+    calRingChart = new Chart(ringCtx, {
+      type: 'doughnut',
+      data: {
+        datasets: [{
+          data: over > 0
+            ? [proteinKcal, fatKcal, carbsKcal, over]
+            : [proteinKcal, fatKcal, carbsKcal, remaining],
+          backgroundColor: over > 0
+            ? ['#45b7d1','#ffa552','#a78bfa','#ff6b6b']
+            : ['#45b7d1','#ffa552','#a78bfa','rgba(255,255,255,0.06)'],
+          borderWidth: 0,
+          hoverOffset: 4
+        }]
+      },
+      options: {
+        cutout: '72%', responsive: true, maintainAspectRatio: true,
+        plugins: { legend:{ display:false }, tooltip:{ enabled:false } },
+        animation: { animateRotate: true, duration: 700 }
+      }
+    });
+
+    // Macros
+    setMacroBar('protein', t.protein_g, limits.protein_g, 'g', '#45b7d1');
+    setMacroBar('fat', t.fat_g, limits.fat_g, 'g', '#ffa552');
+    setMacroBar('carbs', t.carbs_g, limits.carbs_g, 'g', '#a78bfa');
+
+    // Water
+    const waterPct = pct(t.water_ml, limits.water_ml);
+    document.getElementById('water-val').textContent = `${t.water_ml} / ${limits.water_ml} ml`;
+    document.getElementById('water-bar').style.width = `${waterPct}%`;
+    document.getElementById('water-bar').style.background = waterPct >= 100 ? 'var(--teal)' : 'var(--cyan)';
+
+    // Burn
+    const burnRef = limits.calories * 0.15;
+    const burnPct = pct(t.burn_calories, burnRef);
+    document.getElementById('burn-val').textContent = `${t.burn_calories} kcal`;
+    document.getElementById('burn-bar').style.width = `${Math.min(100,burnPct)}%`;
+
+    // Stress dots
+    const stressLevel = t.stress;
+    document.getElementById('stress-text').textContent = stressLevel ? `${stressLevel}/10` : '—';
+    const dotsEl = document.getElementById('stress-dots');
+    dotsEl.innerHTML = '';
+    for (let i = 1; i <= 10; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'stress-dot';
+      if (stressLevel && i <= stressLevel) {
+        const hue = 120 - (stressLevel - 1) * 13.3;
+        dot.style.background = `hsl(${hue}, 70%, 55%)`;
+        dot.style.transform = 'scale(1.1)';
+      }
+      dotsEl.appendChild(dot);
+    }
+
+    // Net balance
+    const net = t.calories - t.burn_calories;
+    document.getElementById('net-intake').textContent = t.calories;
+    document.getElementById('net-burn').textContent = t.burn_calories;
+    const netEl = document.getElementById('net-result');
+    netEl.textContent = net;
+    netEl.style.color = net > limits.calories ? 'var(--red)' : net < (limits.calories * 0.7) ? 'var(--orange)' : 'var(--teal)';
+
+    // Meals list
+    const mealsEl = document.getElementById('meals-list');
+    if (!day.meals || day.meals.length === 0) {
+      mealsEl.innerHTML = '<div class="empty-state">No meals logged yet.</div>';
+    } else {
+      mealsEl.innerHTML = day.meals.map((m, i) => `
+        <div class="meal-item">
+          <span class="meal-time">${m.time || ''}</span>
+          <span class="meal-name">${m.name}</span>
+          <span class="meal-kcal">${m.calories} kcal</span>
+          <span class="meal-macros">P${m.protein_g||0} F${m.fat_g||0} C${m.carbs_g||0}</span>
+          <button class="del-btn" onclick="deleteMeal('${iso}', ${i})" title="Delete">
+            <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    // Comment
+    const commentEl = document.getElementById('comment-box');
+    if (day.comment && day.comment.text) {
+      commentEl.innerHTML = day.comment.text;
+    } else {
+      commentEl.innerHTML = '<span class="comment-empty">No advisor comment yet.</span>';
+    }
+  }
+
+  function setMacroBar(id, val, limit, unit, color) {
+    const p = pct(val, limit);
+    const bar = document.getElementById(`bar-${id}`);
+    const valEl = document.getElementById(`val-${id}`);
+    bar.style.width = `${p}%`;
+    bar.style.background = p >= 100 ? 'var(--red)' : color;
+    valEl.textContent = `${val}${unit}/${limit}${unit}`;
+    valEl.className = `macro-val${p >= 100 ? ' over' : ''}`;
+  }
+
+  function deleteMeal(iso, idx) {
+    if (!confirm('Remove this meal?')) return;
+    const logs = getLogs();
+    if (logs[iso] && logs[iso].meals) {
+      logs[iso].meals.splice(idx, 1);
+      localStorage.setItem(LOGS_KEY, JSON.stringify(logs));
+      renderDaily();
+    }
+  }
+
+  // ── Multi-Day Render (weekly / monthly) ───────────────────────────────────
+
+  function renderMulti() {
+    const profile = getProfile();
+    const limits = profile ? profile.limits : { calories:2000, water_ml:2500, protein_g:100, fat_g:65, carbs_g:250 };
+    const logs = getLogs();
+
+    const days = multiDays;
+    const labels = [];
+    const calData = [], protData = [], fatData = [], carbsData = [];
+    const waterData = [], stressData = [], burnData = [];
+    let totalCal = 0, daysOnTarget = 0, totalStress = 0, stressDays = 0, totalBurn = 0;
+
+    const now = new Date();
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(now.getDate() - i);
+      const iso = toISO(d);
+      labels.push(fmtShort(d));
+      const day = logs[iso] || null;
+      const t = sumDay(day);
+
+      calData.push(t.calories);
+      protData.push(t.protein_g * 4);
+      fatData.push(t.fat_g * 9);
+      carbsData.push(t.carbs_g * 4);
+      waterData.push(t.water_ml);
+      stressData.push(t.stress);
+      burnData.push(t.burn_calories);
+
+      totalCal += t.calories;
+      if (t.calories > 0 && t.calories <= limits.calories) daysOnTarget++;
+      if (t.stress !== null) { totalStress += t.stress; stressDays++; }
+      totalBurn += t.burn_calories;
+    }
+
+    const avgCal = days > 0 ? Math.round(totalCal / days) : 0;
+    const avgStress = stressDays > 0 ? (totalStress / stressDays).toFixed(1) : '—';
+    const avgBurn = days > 0 ? Math.round(totalBurn / days) : 0;
+
+    // Stats
+    document.getElementById('stats-grid').innerHTML = `
+      <div class="stat-item">
+        <div class="stat-val" style="color:var(--teal)">${avgCal}</div>
+        <div class="stat-lbl">Avg kcal/day</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-val" style="color:var(--cyan)">${daysOnTarget}</div>
+        <div class="stat-lbl">Days on target</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-val" style="color:var(--orange)">${avgBurn}</div>
+        <div class="stat-lbl">Avg burned/day</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-val" style="color:var(--purple)">${avgStress}</div>
+        <div class="stat-lbl">Avg stress</div>
+      </div>
+    `;
+
+    // Calorie stacked bar chart
+    destroyChart('calStack');
+    chartInstances['calStack'] = new Chart(
+      document.getElementById('calStackChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label:'Protein', data: protData, backgroundColor:'rgba(69,183,209,0.8)', stack:'a' },
+            { label:'Fat',     data: fatData,  backgroundColor:'rgba(255,165,82,0.8)',  stack:'a' },
+            { label:'Carbs',   data: carbsData, backgroundColor:'rgba(167,139,250,0.8)', stack:'a' }
+          ]
+        },
+        options: {
+          ...CHART_DEFAULTS,
+          plugins: {
+            ...CHART_DEFAULTS.plugins,
+            legend: { display:true, labels:{ color:'rgba(255,255,255,0.6)', font:{ size:10 }, boxWidth:12, padding:10 } }
+          },
+          scales: {
+            ...CHART_DEFAULTS.scales,
+            x: { ...CHART_DEFAULTS.scales.x, stacked: true },
+            y: { ...CHART_DEFAULTS.scales.y, stacked: true }
+          }
+        },
+        plugins: [ makeLimitPlugin(limits.calories, '#ff6b6b') ]
+      }
+    );
+
+    // Water chart
+    destroyChart('water');
+    chartInstances['water'] = new Chart(
+      document.getElementById('waterChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{ data: waterData, backgroundColor: 'rgba(69,183,209,0.7)', borderRadius:4 }]
+        },
+        options: { ...CHART_DEFAULTS },
+        plugins: [ makeLimitPlugin(limits.water_ml, '#4ecca3') ]
+      }
+    );
+
+    // Stress line chart
+    destroyChart('stress');
+    chartInstances['stress'] = new Chart(
+      document.getElementById('stressChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            data: stressData,
+            borderColor: '#a78bfa',
+            backgroundColor: 'rgba(167,139,250,0.15)',
+            borderWidth: 2, tension: 0.4, fill: true,
+            pointBackgroundColor: '#a78bfa', pointRadius: 4, spanGaps: true
+          }]
+        },
+        options: {
+          ...CHART_DEFAULTS,
+          scales: {
+            ...CHART_DEFAULTS.scales,
+            y: { ...CHART_DEFAULTS.scales.y, min:0, max:10, ticks:{ ...CHART_DEFAULTS.scales.y.ticks, stepSize:2 } }
+          }
+        }
+      }
+    );
+
+    // Burn chart
+    destroyChart('burn');
+    chartInstances['burn'] = new Chart(
+      document.getElementById('burnChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{ data: burnData, backgroundColor:'rgba(255,165,82,0.7)', borderRadius:4 }]
+        },
+        options: { ...CHART_DEFAULTS }
+      }
+    );
+  }
+
+  // Inline Chart.js plugin that draws a dashed horizontal limit line
+  function makeLimitPlugin(limitVal, color) {
+    return {
+      id: 'limitLine',
+      afterDraw(chart) {
+        const yAxis = chart.scales.y;
+        const xAxis = chart.scales.x;
+        if (!yAxis || !xAxis || limitVal > yAxis.max) return;
+        const y = yAxis.getPixelForValue(limitVal);
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(xAxis.left, y);
+        ctx.lineTo(xAxis.right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.font = '9px Outfit, sans-serif';
+        ctx.fillText('limit', xAxis.right - 26, y - 4);
+        ctx.restore();
+      }
+    };
+  }
+
+  // ── Init ─────────────────────────────────────────────────────────────────
+
+  function init() {
+    // Activate correct tab
+    switchTab(currentType);
+  }
+
+  init();
+</script>
+</body>
+</html>
